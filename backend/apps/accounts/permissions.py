@@ -1,18 +1,18 @@
 from rest_framework.permissions import BasePermission
 
-def is_business(BasePermission):
+class IsBusiness(BasePermission):
     def has_permission(self, request,view):
         return(
             request.user.is_authenticated and request.user.role == "business"
         )
 
-def is_inspector(BasePermission):
+class IsInspector(BasePermission):
     def has_permission(self, request,view):
         return(
                 request.user.is_authenticated and request.user.role == "inspector"
             )
 
-def is_admin(BasePermission):
+class IsAdmin(BasePermission):
     def has_permission(self, request,view):
         return(
                 request.user.is_authenticated and request.user.role == "admin"
