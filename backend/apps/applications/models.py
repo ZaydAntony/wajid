@@ -1,4 +1,5 @@
 from django.db import models
+from apps.businesses.models import Business
 
 
 class Application(models.Model):
@@ -16,7 +17,7 @@ class Application(models.Model):
         ("rejected", "Rejected"),
     ]
 
-    business = models.ForeignKey("business.Business", on_delete=models.CASCADE, related_name="applications")
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="applications")
     category = models.CharField(max_length=30, choices=CATEGORIES)
     status = models.CharField(max_length=20, choices=STATUSES, default="draft")
     form_data = models.JSONField(default=dict, blank=True)
