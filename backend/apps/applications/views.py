@@ -23,7 +23,7 @@ class ApplicationViewSet(viewsets.ModelViewSet):
         if self.action == "decide":
             return [IsAdmin()]
         if self.action in ["create", "partial_update", "documents", "submit"]:
-            return [IsBusinessOwner()]
+            return [IsBusiness()]
         return [IsAuthenticated()]
 
     def check_editable(self, app):
