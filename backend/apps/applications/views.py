@@ -4,7 +4,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from accounts.permissions import IsAdmin, IsBusiness
+from apps.accounts.permissions import IsAdmin, IsBusiness
 from .models import Application
 from .serializers import ApplicationSerializer, DocumentSerializer
 
@@ -74,4 +74,6 @@ class ApplicationViewSet(viewsets.ModelViewSet):
         app.status = decision
         app.review_note = request.data.get("note", "")
         app.save()
-        return Response(self.get_serializer(app).data)
+        return Response(self.get_serializer(app).data) 
+
+    

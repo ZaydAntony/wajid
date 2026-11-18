@@ -22,4 +22,5 @@ urlpatterns = [
     path('api/v1/auth/', include('djoser.urls')),
     path('api/v1/auth/', include('djoser.urls.jwt')),
     path("", include("apps.businesses.urls")),
+    path("", include("apps.applications.urls")),
 ]
