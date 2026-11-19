@@ -1,12 +1,26 @@
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import viewsets
-from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+
 from apps.accounts.permissions import IsAdmin, IsBusiness
-from .models import Application
-from .serializers import ApplicationSerializer, DocumentSerializer
+from .models import Application, Document
+from .serializers import (ApplicationSerializer, DecisionSerializer,
+                          DocumentSerializer, EmptySerializer)
+
+
+def visible_applications(user):
+    # Admins see everything except drafts. Owners see only their own.
+    if user.role == "admin":
+        return Application.objects.exclude(status="draft")
+    return Application.objects.filter(business__owner=user)
+
+
+def check_editable(app):
+    if app.status not in ["draft", "changes_requested"]:
+        raise PermissionDenied("This application can't be edited right now.")
 
 
 class ApplicationViewSet(viewsets.ModelViewSet):
@@ -14,21 +28,12 @@ class ApplicationViewSet(viewsets.ModelViewSet):
     http_method_names = ["get", "post", "patch"]
 
     def get_queryset(self):
-        user = self.request.user
-        if user.role == "admin":
-            return Application.objects.exclude(status="draft")
-        return Application.objects.filter(business__owner=user)
+        return visible_applications(self.request.user)
 
     def get_permissions(self):
-        if self.action == "decide":
-            return [IsAdmin()]
-        if self.action in ["create", "partial_update", "documents", "submit"]:
+        if self.action in ["create", "partial_update"]:
             return [IsBusiness()]
         return [IsAuthenticated()]
-
-    def check_editable(self, app):
-        if app.status not in ["draft", "changes_requested"]:
-            raise PermissionDenied("This application can't be edited right now.")
 
     def perform_create(self, serializer):
         if serializer.validated_data["business"].owner != self.request.user:
@@ -37,23 +42,45 @@ class ApplicationViewSet(viewsets.ModelViewSet):
 
     def perform_update(self, serializer):
         app = serializer.instance
-        self.check_editable(app)
-        # business and category can't be changed after creation
+        check_editable(app)
         serializer.save(business=app.business, category=app.category)
 
-    @action(detail=True, methods=["post"])
-    def documents(self, request, pk=None):
-        app = self.get_object()
-        self.check_editable(app)
-        serializer = DocumentSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        serializer.save(application=app)
-        return Response(serializer.data, status=201)
 
-    @action(detail=True, methods=["post"])
-    def submit(self, request, pk=None):
-        app = self.get_object()
-        self.check_editable(app)
+class DocumentViewSet(viewsets.ModelViewSet):
+    serializer_class = DocumentSerializer
+    http_method_names = ["get", "post", "delete"]
+
+    def get_application(self):
+        return get_object_or_404(
+            visible_applications(self.request.user),
+            pk=self.kwargs["application_pk"],
+        )
+
+    def get_queryset(self):
+        return Document.objects.filter(application=self.get_application())
+
+    def get_permissions(self):
+        if self.action in ["create", "destroy"]:
+            return [IsBusiness()]
+        return [IsAuthenticated()]
+
+    def perform_create(self, serializer):
+        app = self.get_application()
+        check_editable(app)
+        serializer.save(application=app)
+
+    def perform_destroy(self, instance):
+        check_editable(instance.application)
+        instance.delete()
+
+
+class SubmitViewSet(viewsets.GenericViewSet):
+    serializer_class = EmptySerializer
+    permission_classes = [IsBusiness]
+
+    def create(self, request, application_pk):
+        app = get_object_or_404(visible_applications(request.user), pk=application_pk)
+        check_editable(app)
         if not app.form_data:
             raise ValidationError("Fill in the form first.")
         if not app.documents.exists():
@@ -61,19 +88,20 @@ class ApplicationViewSet(viewsets.ModelViewSet):
         app.status = "submitted"
         app.submitted_at = timezone.now()
         app.save()
-        return Response(self.get_serializer(app).data)
+        return Response(ApplicationSerializer(app).data)
 
-    @action(detail=True, methods=["post"])
-    def decide(self, request, pk=None):
-        app = self.get_object()
+
+class DecideViewSet(viewsets.GenericViewSet):
+    serializer_class = DecisionSerializer
+    permission_classes = [IsAdmin]
+
+    def create(self, request, application_pk):
+        app = get_object_or_404(visible_applications(request.user), pk=application_pk)
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
         if app.status != "submitted":
             raise ValidationError("Only submitted applications can be decided.")
-        decision = request.data.get("decision")
-        if decision not in ["approved", "rejected", "changes_requested"]:
-            raise ValidationError("Invalid decision.")
-        app.status = decision
-        app.review_note = request.data.get("note", "")
+        app.status = serializer.validated_data["decision"]
+        app.review_note = serializer.validated_data.get("note", "")
         app.save()
-        return Response(self.get_serializer(app).data) 
-
-    
+        return Response(ApplicationSerializer(app).data)
