@@ -1,7 +1,7 @@
 {
     "_meta": {
         "hash": {
-            "sha256": "3c15f6b003515d8f51d0d5c953328b35f70394122b86272bcc919428a2242093"
+            "sha256": "ea993d0b4bed14fbf3f564b03fcbedf7b6c760d742e6f9186583489552f379b6"
         },
         "pipfile-spec": 6,
         "requires": {
@@ -443,6 +443,23 @@
             "markers": "python_version >= '3.9'",
             "version": "==2.3.5"
         },
+        "geographiclib": {
+            "hashes": [
+                "sha256:6a6545e6262d0ed3522e13c515713718797e37ed8c672c31ad7b249f372ef108",
+                "sha256:e2a873b9b9e7fc38721ad73d5f4e6c9ed140d428a339970f505c07056997d40b"
+            ],
+            "markers": "python_version >= '3.7'",
+            "version": "==2.1"
+        },
+        "geopy": {
+            "hashes": [
+                "sha256:7b6c849f18108dcce4faa3d614e2801107b465f7b05fd3c1db9db12e225ae950",
+                "sha256:8ad8cc226b505ca4d272ae9a2eeba08b8a2c565fc9a04eaefc33ad49c32b51aa"
+            ],
+            "index": "pypi",
+            "markers": "python_version >= '3.8'",
+            "version": "==2.5.0"
+        },
         "idna": {
             "hashes": [
                 "sha256:a7db850025b95ded1eae8a46181a1a6c56c92c96f0e2b005d9ff8dc0210cab44",
@@ -530,14 +547,6 @@
             ],
             "markers": "python_version >= '3.10'",
             "version": "==0.6.0"
-        },
-        "tzdata": {
-            "hashes": [
-                "sha256:8cc73c0a0bfca7dbfa59235d60b2eff82231dee33f53d206db1acd9173cfc0a7",
-                "sha256:b683bd1b6659ddcd810ff02ad09ba821d4bf1065072805063eb35c49617905ac"
-            ],
-            "markers": "sys_platform == 'win32'",
-            "version": "==2026.5"
         },
         "urllib3": {
             "hashes": [

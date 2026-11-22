@@ -1,4 +1,3 @@
-
 from django.conf import settings
 from django.db import models
 
@@ -31,6 +30,10 @@ class Business(models.Model):
     postal_code = models.CharField(max_length=20, blank=True)
     physical_address = models.CharField(max_length=300)
     country = models.CharField(max_length=60, default="Kenya")
+
+    # Filled automatically from physical_address
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
 
