@@ -4,11 +4,11 @@ from rest_framework import viewsets
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-
 from apps.accounts.permissions import IsAdmin, IsBusiness
 from .models import Application, Document
 from .serializers import (ApplicationSerializer, DecisionSerializer,
                           DocumentSerializer, EmptySerializer)
+from .validators import validate_form_data
 
 
 def visible_applications(user):
@@ -75,14 +75,16 @@ class DocumentViewSet(viewsets.ModelViewSet):
 
 
 class SubmitViewSet(viewsets.GenericViewSet):
+    queryset=Application.objects.none()
     serializer_class = EmptySerializer
     permission_classes = [IsBusiness]
 
     def create(self, request, application_pk):
         app = get_object_or_404(visible_applications(request.user), pk=application_pk)
         check_editable(app)
-        if not app.form_data:
-            raise ValidationError("Fill in the form first.")
+        errors = validate_form_data(app.category, app.form_data)
+        if errors:
+            raise ValidationError({"form_data": errors})
         if not app.documents.exists():
             raise ValidationError("Upload at least one document.")
         app.status = "submitted"
@@ -92,6 +94,7 @@ class SubmitViewSet(viewsets.GenericViewSet):
 
 
 class DecideViewSet(viewsets.GenericViewSet):
+    queryset = Application.objects.none()
     serializer_class = DecisionSerializer
     permission_classes = [IsAdmin]
 
