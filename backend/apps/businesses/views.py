@@ -8,12 +8,14 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.generics import ListAPIView
 from rest_framework.permissions import AllowAny
+from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.permissions import IsBusiness
 
 from .models import Business
+from .renderers import BusinessBrowsableAPIRenderer
 from .serializers import (
     BusinessSerializer,
     MapBusinessSerializer,
@@ -27,6 +29,9 @@ class BusinessViewSet(viewsets.ModelViewSet):
 
     serializer_class = BusinessSerializer
     permission_classes = [IsBusiness]
+
+    # The browsable API shows a "Get location" button on the register form
+    renderer_classes = [JSONRenderer, BusinessBrowsableAPIRenderer]
 
     # Only show businesses belonging to the logged-in user
     def get_queryset(self):

@@ -30,6 +30,11 @@ DEBUG = os.getenv("DEBUG")
 
 ALLOWED_HOSTS = []
 
+# Local development (including GitHub Codespaces forwarded ports)
+if DEBUG:
+    ALLOWED_HOSTS = ["localhost", "127.0.0.1", ".app.github.dev"]
+    CSRF_TRUSTED_ORIGINS = ["https://*.app.github.dev"]
+
 
 # Application definition
 
@@ -92,7 +97,11 @@ DATABASES = {
 }
 
 REST_FRAMEWORK = {
-    "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework_simplejwt.authentication.JWTAuthentication"],
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        # Lets you log in through the browsable API (/api-auth/login/)
+        "rest_framework.authentication.SessionAuthentication",
+    ],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
 }
 

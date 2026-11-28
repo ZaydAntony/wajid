@@ -1,9 +1,8 @@
+from decimal import Decimal, InvalidOperation
+
 from rest_framework import serializers
 
-from .geo import get_coordinates
 from .models import Business
-
-ADDRESS_FIELDS = ["street", "area", "city", "county"]
 
 MAP_FIELDS = [
     "id", "trading_name", "category", "street", "area", "city",
@@ -12,7 +11,29 @@ MAP_FIELDS = [
 ]
 
 
+class CoordinateField(serializers.DecimalField):
+    """Accepts the long numbers a browser gives (e.g. -1.2911234567)
+    and rounds them to the 6 decimals the database stores."""
+
+    def __init__(self, limit, **kwargs):
+        super().__init__(
+            max_digits=9, decimal_places=6,
+            min_value=-limit, max_value=limit,
+            required=False, allow_null=True, **kwargs
+        )
+
+    def to_internal_value(self, data):
+        try:
+            data = Decimal(str(data)).quantize(Decimal("0.000001"))
+        except (InvalidOperation, ValueError):
+            self.fail("invalid")
+        return super().to_internal_value(data)
+
+
 class BusinessSerializer(serializers.ModelSerializer):
+    latitude = CoordinateField(limit=90)
+    longitude = CoordinateField(limit=180)
+
     class Meta:
         model = Business
         fields = [
@@ -24,37 +45,23 @@ class BusinessSerializer(serializers.ModelSerializer):
             "latitude", "longitude", "location_accuracy", "created_at",
         ]
         read_only_fields = [
-            "id", "created_at", "physical_address",
-            "latitude", "longitude", "location_accuracy",
+            "id", "created_at", "physical_address", "location_accuracy",
         ]
         extra_kwargs = {"trading_name": {"required": True, "allow_blank": False}}
 
     def validate(self, attrs):
-        business = self.instance   # None when creating
-
-        # An exact pin set by the owner is never replaced by the geocoder
-        if business and business.location_accuracy == "pinned":
-            return attrs
-
-        # When updating, only look up the location again if the address changed
-        if business:
-            changed = any(
-                field in attrs and attrs[field] != getattr(business, field)
-                for field in ADDRESS_FIELDS
+        # Coordinates come from the "Get location" button as a pair.
+        # Both are set, or neither.
+        business = self.instance   # None when registering
+        lat = attrs.get("latitude", getattr(business, "latitude", None))
+        lng = attrs.get("longitude", getattr(business, "longitude", None))
+        if (lat is None) != (lng is None):
+            raise serializers.ValidationError(
+                "latitude and longitude must be sent together."
             )
-            if not changed:
-                return attrs
 
-        def get(field):
-            return attrs.get(field, getattr(business, field, ""))
-
-        result = get_coordinates(get("street"), get("area"), get("city"))
-        if result:
-            attrs["latitude"], attrs["longitude"], attrs["location_accuracy"] = result
-        else:
-            attrs["latitude"] = None
-            attrs["longitude"] = None
-            attrs["location_accuracy"] = "none"
+        if "latitude" in attrs or "longitude" in attrs:
+            attrs["location_accuracy"] = "pinned" if lat is not None else "none"
         return attrs
 
 

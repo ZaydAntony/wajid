@@ -12,9 +12,7 @@ class Business(models.Model):
     ]
 
     ACCURACY_CHOICES = [
-        ("pinned", "Pinned on map"),
-        ("street", "Street match"),
-        ("area", "Area only"),
+        ("pinned", "Set with the Get location button"),
         ("none", "No location"),
     ]
 
@@ -44,7 +42,7 @@ class Business(models.Model):
     # Built from the address parts when saving
     physical_address = models.CharField(max_length=400, blank=True, editable=False)
 
-    # Filled in by the server, never typed by the owner
+    # Set by the owner with the "Get location" button (browser location)
     latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     location_accuracy = models.CharField(max_length=10, choices=ACCURACY_CHOICES, default="none")

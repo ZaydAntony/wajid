@@ -1,6 +1,4 @@
 from decimal import Decimal
-from unittest.mock import patch
-
 from django.contrib.auth import get_user_model
 from rest_framework.test import APITestCase
 
@@ -16,16 +14,10 @@ DATA = {
     "area": "Test Area",
     "city": "Nairobi",
 }
-FAKE_RESULT = (Decimal("-1.288100"), Decimal("36.823300"), "street")
 
 
 class BusinessTests(APITestCase):
     def setUp(self):
-        # The geocoder is faked, so these tests never use the internet
-        patcher = patch("apps.businesses.serializers.get_coordinates", return_value=FAKE_RESULT)
-        self.geocoder = patcher.start()
-        self.addCleanup(patcher.stop)
-
         self.a = User.objects.create_user("a", password="Pass#12345", role="business")
         self.b = User.objects.create_user("b", password="Pass#12345", role="business")
         self.admin = User.objects.create_user("adm", password="Pass#12345", role="admin")
@@ -68,6 +60,17 @@ class BusinessTests(APITestCase):
         self.assertTrue(user is None or user.role == "business")
 
     # --- validation ---
+    def test_browsable_api_has_get_location_button(self):
+        self.client.force_authenticate(self.a)
+        response = self.client.get(URL, HTTP_ACCEPT="text/html")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "get-location-btn")
+
+    def test_json_api_is_unchanged(self):
+        self.client.force_authenticate(self.a)
+        response = self.client.get(URL, HTTP_ACCEPT="application/json")
+        self.assertEqual(response["Content-Type"], "application/json")
+
     def test_bad_category_rejected(self):
         self.client.force_authenticate(self.a)
         self.assertEqual(self.create(category="spaceship").status_code, 400)
@@ -81,46 +84,56 @@ class BusinessTests(APITestCase):
         self.client.force_authenticate(self.a)
         self.assertEqual(self.create(trading_name="").status_code, 400)
 
-    # --- address and location ---
+    # --- Get location button (coordinates sent when registering) ---
+    def test_register_with_location(self):
+        self.client.force_authenticate(self.a)
+        response = self.create(latitude="-1.2881", longitude="36.8233")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["latitude"], "-1.288100")
+        self.assertEqual(response.data["longitude"], "36.823300")
+        self.assertEqual(response.data["location_accuracy"], "pinned")
+
+    def test_long_browser_numbers_are_rounded(self):
+        self.client.force_authenticate(self.a)
+        response = self.create(latitude="-1.2911234567", longitude="36.8201234567")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["latitude"], "-1.291123")
+        self.assertEqual(response.data["longitude"], "36.820123")
+
+    def test_register_without_location(self):
+        self.client.force_authenticate(self.a)
+        response = self.create()
+        self.assertEqual(response.status_code, 201)
+        self.assertIsNone(response.data["latitude"])
+        self.assertEqual(response.data["location_accuracy"], "none")
+
+    def test_latitude_without_longitude_rejected(self):
+        self.client.force_authenticate(self.a)
+        self.assertEqual(self.create(latitude="-1.28").status_code, 400)
+
+    def test_out_of_range_location_rejected(self):
+        self.client.force_authenticate(self.a)
+        self.assertEqual(self.create(latitude="95", longitude="36.8").status_code, 400)
+        self.assertEqual(self.create(latitude="1", longitude="181").status_code, 400)
+
+    def test_non_numeric_location_rejected(self):
+        self.client.force_authenticate(self.a)
+        self.assertEqual(self.create(latitude="abc", longitude="36.8").status_code, 400)
+
+    def test_address_edit_keeps_location(self):
+        self.client.force_authenticate(self.a)
+        business_id = self.create(latitude="-1.29", longitude="36.82").data["id"]
+        response = self.client.patch(f"{URL}{business_id}/", {"area": "Other Area"})
+        self.assertEqual(response.data["latitude"], "-1.290000")
+        self.assertEqual(response.data["location_accuracy"], "pinned")
+
     def test_physical_address_is_built_without_repeats(self):
         self.client.force_authenticate(self.a)
         response = self.create(county="Nairobi")
         self.assertEqual(response.data["physical_address"], "Test Street, Test Area, Nairobi, Kenya")
 
-    def test_server_generates_coordinates(self):
-        self.client.force_authenticate(self.a)
-        response = self.create()
-        self.assertEqual(response.data["latitude"], "-1.288100")
-        self.assertEqual(response.data["longitude"], "36.823300")
-        self.assertEqual(response.data["location_accuracy"], "street")
-
-    def test_client_cannot_set_coordinates(self):
-        self.client.force_authenticate(self.a)
-        response = self.create(latitude="10", longitude="10")
-        self.assertEqual(response.data["latitude"], "-1.288100")
-
-    def test_geocode_failure_saves_without_location(self):
-        self.geocoder.return_value = None
-        self.client.force_authenticate(self.a)
-        response = self.create()
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.data["location_accuracy"], "none")
-        self.assertIsNone(response.data["latitude"])
-
-    def test_address_change_looks_up_location_again(self):
-        self.client.force_authenticate(self.a)
-        business_id = self.create().data["id"]
-        self.client.patch(f"{URL}{business_id}/", {"area": "Other Area"})
-        self.assertEqual(self.geocoder.call_count, 2)
-
-    def test_other_change_does_not_look_up_location(self):
-        self.client.force_authenticate(self.a)
-        business_id = self.create().data["id"]
-        self.client.patch(f"{URL}{business_id}/", {"phone": "0711111111"})
-        self.assertEqual(self.geocoder.call_count, 1)
-
     # --- owner's exact pin ---
-    def test_set_location_pins(self):
+    def test_set_location_pins_existing_business(self):
         self.client.force_authenticate(self.a)
         business_id = self.create().data["id"]
         response = self.client.post(
@@ -160,7 +173,6 @@ class BusinessTests(APITestCase):
         )
         response = self.client.patch(f"{URL}{business_id}/", {"area": "Other Area"})
         self.assertEqual(response.data["location_accuracy"], "pinned")
-        self.assertEqual(self.geocoder.call_count, 1)
 
     # --- delete ---
     def test_owner_can_delete_plain_business(self):
@@ -193,3 +205,4 @@ class NearbyTests(APITestCase):
 
     def test_map_lists_all_with_location(self):
         self.assertEqual(len(self.client.get("/map/businesses/").data), 2)
+
