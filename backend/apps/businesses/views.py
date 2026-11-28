@@ -1,88 +1,221 @@
-from django.db.models import F, FloatField, Q, Value
-from django.db.models.functions import ACos, Cast, Cos, Least, Radians, Sin
+import math
+from decimal import Decimal
+
+from django.db.models import Q
+
 from rest_framework import viewsets
+from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.generics import ListAPIView
 from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from apps.accounts.permissions import IsBusiness
+
 from .models import Business
-from .serializers import  BusinessSerializer,MapBusinessSerializer,NearbyBusinessSerializer
+from .serializers import (
+    BusinessSerializer,
+    MapBusinessSerializer,
+    NearbyBusinessSerializer,
+    SetLocationSerializer,
+)
 
 
-
+# Create, view, update and delete businesses
 class BusinessViewSet(viewsets.ModelViewSet):
+
     serializer_class = BusinessSerializer
     permission_classes = [IsBusiness]
 
+    # Only show businesses belonging to the logged-in user
     def get_queryset(self):
-        return Business.objects.filter(owner=self.request.user).order_by("created_at")
+        businesses = Business.objects.filter(owner=self.request.user)
+        return businesses.order_by("created_at")
 
+    # Save the logged-in user as the business owner
     def perform_create(self, serializer):
         serializer.save(owner=self.request.user)
 
+    # Check before deleting a business
+    def perform_destroy(self, instance):
 
+        # getattr returns None if that app doesn't exist yet, so this never crashes
+        for name in ["applications", "certificates"]:
+            related = getattr(instance, name, None)
+
+            if related is not None and related.exists():
+                raise ValidationError(
+                    f"Cannot delete a business that has {name}."
+                )
+
+        instance.delete()
+
+    # Update business location
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="set-location",
+        serializer_class=SetLocationSerializer,
+    )
+    def set_location(self, request, pk=None):
+
+        business = self.get_object()
+
+        serializer = SetLocationSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        latitude = serializer.validated_data["latitude"]
+        longitude = serializer.validated_data["longitude"]
+
+        business.latitude = Decimal(str(round(latitude, 6)))
+        business.longitude = Decimal(str(round(longitude, 6)))
+        business.location_accuracy = "pinned"
+
+        business.save()
+
+        return Response(BusinessSerializer(business).data)
+
+
+# Show all businesses that have coordinates
 class MapBusinessList(ListAPIView):
+
     serializer_class = MapBusinessSerializer
     permission_classes = [AllowAny]
     pagination_class = None
-    queryset = Business.objects.exclude(latitude__isnull=True)
+
+    queryset = Business.objects.exclude(
+        latitude__isnull=True
+    ).exclude(
+        longitude__isnull=True
+    )
 
 
-def get_number(params, name, default=None):
+# Get a number from the URL
+def read_number(request, name, default=None):
+
+    value = request.query_params.get(name, default)
+
     try:
-        return float(params.get(name, default))
+        number = float(value)
+        return number
+
     except (TypeError, ValueError):
-        raise ValidationError({name: "A valid number is required."})
+        raise ValidationError({
+            name: "Please enter a valid number."
+        })
 
 
-class NearbyBusinessList(ListAPIView):
-    serializer_class = NearbyBusinessSerializer
+# Calculate distance between two locations
+def distance_km(lat1, lng1, lat2, lng2):
+
+    # Convert coordinates to radians
+    lat1 = math.radians(lat1)
+    lng1 = math.radians(lng1)
+    lat2 = math.radians(lat2)
+    lng2 = math.radians(lng2)
+
+    # Calculate the difference between coordinates
+    lat_difference = lat2 - lat1
+    lng_difference = lng2 - lng1
+
+    # Calculate distance
+    a = (
+        math.sin(lat_difference / 2) ** 2
+        + math.cos(lat1) * math.cos(lat2)
+        * math.sin(lng_difference / 2) ** 2
+    )
+
+    distance = 6371 * 2 * math.asin(math.sqrt(a))
+
+    return distance
+
+
+# Find businesses near the user's location
+class NearbyBusinessList(APIView):
+
     permission_classes = [AllowAny]
-    pagination_class = None
 
-    def get_queryset(self):
-        params = self.request.query_params
+    def get(self, request):
 
-        lat = get_number(params, "lat")
-        lng = get_number(params, "lng")
-        radius = get_number(params, "radius_km", 10)
+        # Get coordinates and search radius
+        latitude = read_number(request, "lat")
+        longitude = read_number(request, "lng")
+        radius = read_number(request, "radius_km", 10)
 
-        if not -90 <= lat <= 90:
-            raise ValidationError({"lat": "Latitude must be between -90 and 90."})
-        if not -180 <= lng <= 180:
-            raise ValidationError({"lng": "Longitude must be between -180 and 180."})
-        if not 0 < radius <= 20000:
-            raise ValidationError({"radius_km": "Radius must be greater than 0 and at most 20000."})
+        # Check latitude
+        if latitude < -90 or latitude > 90:
+            raise ValidationError({
+                "lat": "Latitude must be between -90 and 90."
+            })
 
-        # Cast the Decimal columns to float so they can be mixed with the user's float values
-        business_lat = Cast(F("latitude"), FloatField())
-        business_lng = Cast(F("longitude"), FloatField())
+        # Check longitude
+        if longitude < -180 or longitude > 180:
+            raise ValidationError({
+                "lng": "Longitude must be between -180 and 180."
+            })
 
-        # Spherical law of cosines: angle between the user and each business
-        cos_angle = (
-            Sin(Radians(Value(lat))) * Sin(Radians(business_lat))
-            + Cos(Radians(Value(lat))) * Cos(Radians(business_lat))
-            * Cos(Radians(business_lng) - Radians(Value(lng)))
+        # Check radius
+        if radius <= 0:
+            raise ValidationError({
+                "radius_km": "Radius must be greater than 0."
+            })
+
+        # Get businesses with saved locations
+        businesses = Business.objects.exclude(
+            latitude__isnull=True
+        ).exclude(
+            longitude__isnull=True
         )
 
-        businesses = (
-            Business.objects
-            .exclude(latitude__isnull=True)
-            .exclude(longitude__isnull=True)
-            .annotate(distance_km=ACos(Least(cos_angle, Value(1.0))) * 6371)
-            .filter(distance_km__lte=radius)
-            .order_by("distance_km")
-        )
+        # Filter businesses by category
+        category = request.query_params.get("category")
 
-        category = params.get("category")
         if category:
             businesses = businesses.filter(category=category)
 
-        search = params.get("search", "").strip()
+        # Search businesses by name or location
+        search = request.query_params.get("search", "").strip()
+
         if search:
             businesses = businesses.filter(
-                Q(trading_name__icontains=search) | Q(physical_address__icontains=search)
+                Q(trading_name__icontains=search)
+                | Q(street__icontains=search)
+                | Q(area__icontains=search)
+                | Q(city__icontains=search)
             )
 
-        return businesses
+        nearby_businesses = []
+
+        # Calculate distance for each business
+        for business in businesses:
+
+            business_latitude = float(business.latitude)
+            business_longitude = float(business.longitude)
+
+            distance = distance_km(
+                latitude,
+                longitude,
+                business_latitude,
+                business_longitude
+            )
+
+            # Only add businesses within the selected radius
+            if distance <= radius:
+
+                business.distance_km = round(distance, 2)
+
+                nearby_businesses.append(business)
+
+        # Arrange businesses from nearest to furthest
+        nearby_businesses.sort(
+            key=lambda business: business.distance_km
+        )
+
+        # Return the nearby businesses
+        serializer = NearbyBusinessSerializer(
+            nearby_businesses,
+            many=True
+        )
+
+        return Response(serializer.data)
