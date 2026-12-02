@@ -24,4 +24,6 @@ urlpatterns = [
     path('auth/', include('djoser.urls.jwt')),
     path("", include("apps.businesses.urls")),
     path("", include("apps.applications.urls")),
+    path("", include("apps.inspections.urls")),
+
 ]

@@ -9,3 +9,6 @@ class User(AbstractUser):
     ROLES = [(BUSINESS, "Business"), (INSPECTOR, "Inspector"), (ADMIN, "Admin")]
     role = models.CharField(max_length=20, choices=ROLES, default=BUSINESS)
     phone = models.CharField(max_length=20, blank=True)
+
+    def __str__(self):
+        return self.username

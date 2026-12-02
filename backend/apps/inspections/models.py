@@ -18,6 +18,7 @@ class Inspection(models.Model):
         ("compliant", "Compliant"),
         ("non_compliant", "Non-compliant"),
     ]
+    
     application = models.ForeignKey(Application, on_delete=models.CASCADE, related_name="inspections")
     inspection_type = models.CharField(max_length=20, choices=TYPES, default="initial")
     status = models.CharField(max_length=20, choices=STATUSES, default="scheduled")
@@ -27,6 +28,9 @@ class Inspection(models.Model):
     report_notes = models.TextField(blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.application
 
 class Finding(models.Model):
     SEVERITIES = [("minor", "Minor"), ("major", "Major")]
